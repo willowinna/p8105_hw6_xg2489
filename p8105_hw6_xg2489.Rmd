@@ -6,6 +6,8 @@ output: github_document
 ```{r}
 library(tidyverse)
 library(broom)
+library(modelr)
+library(p8105.datasets)
 ```
 
 ## Question 1
@@ -75,7 +77,6 @@ Across the analyzed cities, the estimated adjusted odds ratios (ORs) comparing m
 ## Question 2
 
 ```{r}
-library(p8105.datasets)
 data("weather_df")
 set.seed(1)
 ```
@@ -138,3 +139,91 @@ weather_bootstrap_df |>
 ```
 
 ## Question 3
+victim_race = factor(victim_race, levels = c("White", "Black")),
+
+```{r}
+birthweight_df =
+  read_csv("data/birthweight.csv") |>
+  janitor::clean_names() |> 
+  mutate(
+    babysex = factor(babysex, levels = c(1, 2), labels = c("male", "female")),
+    frace = factor(
+      frace,
+      levels = c(1, 2, 3, 4, 8, 9),
+      labels = c("white", "black", "asian", "puerto_rican", "other", "unknown")
+    ),
+    mrace = factor(
+      mrace,
+      levels = c(1, 2, 3, 4, 8),
+      labels = c("white", "black", "asian", "puerto_rican", "other")
+    ),
+    malform = factor(malform, levels = c(0, 1), labels = c("absent", "present"))
+  )
+
+colSums(is.na(birthweight_df))
+glimpse(birthweight_df)
+```
+
+```{r}
+
+fit = lm(
+  bwt ~ gaweeks + blength + bhead + babysex + smoken + wtgain + mrace + ppwt,
+  data = birthweight_df
+)
+
+
+birthweight_df |>
+  add_predictions(fit, var = "pred") |>
+  add_residuals(fit, var = "resid") |>
+  ggplot(aes(x = pred, y = resid)) +
+  geom_point(alpha = 0.25, size = 1.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  geom_smooth(method = "loess", se = FALSE, color = "blue") +
+  labs(
+    title = "Residuals vs. Fitted Values (Proposed Model)",
+    x = "Fitted Birthweight (grams)",
+    y = "Residuals (grams)"
+  ) +
+  theme_minimal()
+```
+
+To model birthweight (bwt), I included fetal growth and maturity indicators—gestational age (gaweeks), birth length (blength), head circumference (bhead), and sex (babysex), alongside maternal and pregnancy-related factors that can influence fetal growth, including average cigarettes smoked per day during pregnancy (smoken), maternal weight gain during pregnancy (wtgain), maternal race (mrace), and pre-pregnancy weight (ppwt). 
+
+```{r}
+cv_df = 
+  crossv_mc(birthweight_df, 100) |> 
+  mutate(
+    train = map(train, as_tibble),
+    test = map(test, as_tibble)
+  )
+```
+
+```{r}
+cv_df = 
+  cv_df |> 
+  mutate(
+    my_fit = map(train, \(df) lm(bwt ~ gaweeks + blength + bhead + babysex + smoken + wtgain + mrace + ppwt, data = df)),
+    main_effects_fit = map(train, \(df) lm(bwt ~ blength + gaweeks, data = df)),
+    three_way_fit = map(train, \(df) lm(bwt ~ bhead * blength * babysex, data = df))
+  ) |> 
+  mutate(
+    rmse_my = map2_dbl(my_fit, test, rmse),
+    rmse_main_effects = map2_dbl(main_effects_fit, test, rmse),
+    rmse_three_way = map2_dbl(three_way_fit, test, rmse)
+  )
+```
+
+```{r}
+cv_df |> 
+  select(starts_with("rmse_")) |> 
+  pivot_longer(
+    everything(),
+    names_to = "model",
+    names_prefix = "rmse_",
+    values_to = "rmse"
+  ) |> 
+  ggplot(aes(x = model, y = rmse)) + 
+  geom_violin()
+```
+
+Comparing the cross-validated prediction error (RMSE) across the three models, my model achieves the lowest prediction error overall, generally clustering around 265–280 g. The three-way interaction model (three_way) performs moderately well with slightly higher RMSEs (roughly 275–295 g across most splits), whereas the simple main-effects model (main_effects) has substantially higher RMSEs. This suggests that incorporating additional growth and maternal/pregnancy predictors in my model improves prediction compared to using only birth length and gestational age, or relying solely on interactions among head circumference, length, and sex.

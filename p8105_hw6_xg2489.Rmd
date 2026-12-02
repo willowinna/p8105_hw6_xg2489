@@ -3,3 +3,38 @@ title: "p8105_hw6_xg2489"
 output: github_document
 ---
 
+```{r}
+library(tidyverse)
+library(broom)
+```
+
+## Question 1
+
+```{r}
+homicide_df = read_csv("data/homicide-data.csv") |>
+  filter(!city %in% c("Dallas", "Phoenix", "Kansas City", "Tulsa"),
+         victim_race %in% c("White", "Black"),
+         ) |>
+  mutate(
+    city_state = str_c(city, ", ", state),
+    resolved = as.numeric(disposition == "Closed by arrest"),
+    victim_age = as.numeric(victim_age),
+    victim_race = factor(victim_race, levels = c("White", "Black")),
+    victim_sex = factor(victim_sex, levels = c("Female", "Male"))
+  )|>
+  select(resolved, city_state, victim_age, victim_race, victim_sex)
+```
+
+```{r}
+fit_logistic = homicide_df |>
+  filter(city_state == "Baltimore, MD") |>
+  glm(resolved ~ victim_age + victim_race + victim_sex, data = _, family = binomial()) 
+```
+
+```{r}
+fit_logistic |> 
+  tidy(exponentiate = TRUE, conf.int = TRUE) |> 
+  select(term, estimate, conf.low, conf.high) |> 
+  knitr::kable(digits = 3)
+```
+

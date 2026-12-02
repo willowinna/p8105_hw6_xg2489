@@ -37,4 +37,104 @@ fit_logistic |>
   select(term, estimate, conf.low, conf.high) |> 
   knitr::kable(digits = 3)
 ```
+Apply to other cities
 
+```{r}
+homicide_glm = function(data) {
+  glm(resolved ~ victim_age + victim_race + victim_sex, data = data, family = binomial())
+}
+```
+
+```{r}
+homicide_df |>
+  nest(datasets = -city_state) |>
+  mutate(
+    fits = map(datasets, homicide_glm),
+    results = map(fits, \(x) tidy(x, exponentiate = TRUE, conf.int = TRUE))
+  ) |>
+  select(-datasets, -fits) |> 
+  unnest(results) |> 
+  select(city_state, term, estimate, conf.low, conf.high) |>
+  filter(term == "victim_sexMale") |>
+  mutate(city_state = fct_reorder(city_state, estimate)) |>
+  ggplot(aes(x = estimate, y = city_state)) +
+  geom_vline(xintercept = 1, linetype = "dashed", color = "gray40") +
+  geom_errorbarh(aes(xmin = conf.low, xmax = conf.high)) +
+  geom_point(size = 1.8) +
+  labs(
+    title = "Adjusted Odds Ratio of Solving Homicides (Male vs Female)",
+    x = "Adjusted Odds Ratio",
+    y = "City, State"
+  ) +
+  theme_minimal()
+```
+
+Across the analyzed cities, the estimated adjusted odds ratios (ORs) comparing male to female homicide victims—controlling for victim age and race are mostly smaller than 1, indicating lower odds of arrest for male victims in most locations. However, the 95% confidence intervals cross 1 in many cities, suggesting that sex differences are not statistically significant across all jurisdictions. New York, NY has the lowest estimated OR, whereas Albuquerque, NM has the highest estimated OR accompanied by a relatively wide confidence interval.
+
+
+## Question 2
+
+```{r}
+library(p8105.datasets)
+data("weather_df")
+set.seed(1)
+```
+
+
+```{r}
+weather_bootstrap_df = 
+  weather_df |> 
+  modelr::bootstrap(n = 5000) |> 
+  mutate(
+    model_fits = map(strap, \(df) lm(tmax ~ tmin + prcp, data = df)),
+    tidy_res = map(model_fits, broom::tidy),
+    glance_res = map(model_fits, broom::glance)
+  )
+```
+
+```{r}
+weather_bootstrap_df |>
+  mutate(
+    r2 = map_dbl(glance_res, \(g) g$r.squared),
+    b1 = map_dbl(tidy_res, \(t) t$estimate[t$term == "tmin"]),
+    b2 = map_dbl(tidy_res, \(t) t$estimate[t$term == "prcp"]),
+    beta_ratio = b1 / b2
+    ) |>
+  select(.id, b1, b2, r2, beta_ratio)|>
+  pivot_longer(
+    cols = c(r2, beta_ratio),
+    names_to = "quantity",
+    values_to = "estimate"
+  ) |>
+  ggplot(aes(x = estimate)) +
+  geom_density() +
+  facet_wrap(~ quantity, scales = "free") +
+  labs(
+    title = "Bootstrap Density Plots of r^2 and beta ratio",
+    x = "Bootstrap Estimate",
+    y = "Density"
+  ) +
+  theme_minimal()
+```
+
+- For beta ratio, the distribution is left-skewed, peaking around $-170$ and spanning a relatively wide range from roughly $-450$ to $-100$ with a longer tail extending to the left. 
+- The distribution of $\hat{r}^2$ (right panel) is much more concentrated and roughly bell-shaped with a slight left skew, centered around $0.942$ and narrowly bounded between roughly $0.927$ and $0.950$. Because $\hat{r}^2$ cannot exceed $1$ and is already close to its upper bound, indicating that the model's explanatory power is highly consistent across bootstrap resamples. 
+
+```{r}
+weather_bootstrap_df |>
+  mutate(
+    r2 = map_dbl(glance_res, \(g) g$r.squared),
+    b1 = map_dbl(tidy_res, \(t) t$estimate[t$term == "tmin"]),
+    b2 = map_dbl(tidy_res, \(t) t$estimate[t$term == "prcp"]),
+    beta_ratio = b1 / b2
+    ) |>
+  select(.id, b1, b2, r2, beta_ratio) |>
+  summarize(
+    r2_q025 = quantile(r2, probs = 0.025),
+    r2_q975 = quantile(r2, probs = 0.975),
+    ratio_q025 = quantile(beta_ratio, probs = 0.025),
+    ratio_q975 = quantile(beta_ratio, probs = 0.975)
+  )
+```
+
+## Question 3
